@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>STL Kalp Boyama ve İç Gezinti</title>
-<meta name="claude:search" content="Tarayıcıda çalışan STL görüntüleyici. Birden fazla STL parçasını yükleyip her parçayı ayrı renklendirme, saydamlık, gizleme, kesit düzlemi ve modelin içine girip gezinme. Meshmixer benzeri bir kalp modeli inceleme aracı. Tam ekran modu, ortam ışığı ve parlak doku ayarlı yüksek kaliteli render, PNG görüntü çıktısı. Mesafe ve hacim ölçümü, not iğneleri, patlatma, video kaydı, proje kaydetme ve AR kamera modu. Kesit düzleminde kapalı yüzeylerin içini dolu gösteren kesit kapağı.">
+<meta name="claude:search" content="Tarayıcıda çalışan STL görüntüleyici. Birden fazla STL parçasını yükleyip her parçayı ayrı renklendirme, saydamlık, gizleme, kesit düzlemi ve modelin içine girip gezinme. Meshmixer benzeri bir kalp modeli inceleme aracı. Tam ekran modu, ortam ışığı ve parlak doku ayarlı yüksek kaliteli render, PNG görüntü çıktısı. Mesafe ve hacim ölçümü, not iğneleri, patlatma, video kaydı, proje kaydetme ve AR kamera modu, kesit penceresi, yan çevirince tam ekran. Kesit düzleminde kapalı yüzeylerin içini dolu gösteren kesit kapağı.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 :root{--bg:#f4f4f2;--fg:#1c1c1a;--panel:#ffffff;--line:#d8d8d3;--acc:#c0392b;--mut:#6b6b66;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -44,6 +45,10 @@ input[type=color]{width:30px;height:26px;padding:0;border:1px solid var(--line);
 #shot span{color:#fff}
 canvas{position:relative;z-index:1}
 #hud,#pad,#empty{z-index:2}
+#arWin{position:absolute;right:8px;top:8px;width:min(270px,72vw);z-index:7;background:var(--panel);border:1px solid var(--line);border-radius:10px;display:none;max-height:62%;overflow:auto;font-size:13px}
+#arHd{padding:7px 10px;font-weight:600;cursor:pointer;display:flex;justify-content:space-between}
+#arBd{padding:0 10px 4px}
+#arWin.min #arBd{display:none}
 #pjBox{position:fixed;inset:0;background:#000d;z-index:21;display:none;flex-direction:column;gap:8px;padding:14px}
 #pjBox textarea{flex:1;font:12px monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}
 </style>
@@ -55,6 +60,7 @@ canvas{position:relative;z-index:1}
   <div id="hud"></div>
   <div id="pad"><button id="bF">▲</button><button id="bB">▼</button></div>
   <div id="drop"></div>
+  <div id="arWin"><div id="arHd"><span>✂ Kesit ve ayarlar</span><span>▾</span></div><div id="arBd"></div></div>
   <div id="bar"><button id="barPan">☰ Panel</button><button id="barX">✕ Çık</button></div>
  </div>
  <div id="panel">
@@ -98,7 +104,7 @@ canvas{position:relative;z-index:1}
   <div class="row"><label><input type="checkbox" id="spin"> Döndür</label><button id="recBtn">⏺ Kayıt</button></div>
   <h3>AR</h3>
   <div class="row"><button id="ar" style="display:none">🥽 AR: zemine yerleştir</button><button id="cam">📱 Kamera modu</button></div>
-  <div class="row"><label style="flex:1">AR boyutu (cm) <input type="range" id="arS" min="10" max="60" value="30"></label></div>
+  <div class="row"><label style="flex:1">AR boyutu (cm) <input type="range" id="arS" min="10" max="60" step="any" value="30"></label></div>
   <h3>Proje</h3>
   <div class="row"><button id="pjSave">💾 Kaydet</button><button id="pjLoad">📂 Yükle</button></div>
   <h3>Parçalar</h3>
@@ -223,11 +229,11 @@ function focusOn(b){
 
 function updateClip(){
  if(!$('clipOn').checked){plane.normal.set(0,1,0);plane.constant=1e12;return;}
- const ax=+$('clipAxis').value,lo=box.min.getComponent(ax),hi=box.max.getComponent(ax);
+ const ax=+$('clipAxis').value,B=arOn?locBox():box,lo=B.min.getComponent(ax),hi=B.max.getComponent(ax);
  const v=lo+(hi-lo)*$('clipPos').value/1000,n=new THREE.Vector3(),flip=$('clipFlip').checked;
- n.setComponent(ax,flip?1:-1);plane.normal.copy(n);plane.constant=flip?-v:v;
- const pt=plane.projectPoint(box.getCenter(new THREE.Vector3()),new THREE.Vector3()),q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),plane.normal);
- parts.forEach(p=>{p.cap.position.copy(pt);p.cap.quaternion.copy(q);p.cap.scale.setScalar(size*3);});
+ n.setComponent(ax,flip?1:-1);plane.normal.copy(n);plane.constant=flip?-v:v;if(arOn)plane.applyMatrix4(root.matrixWorld);
+ const pt=plane.projectPoint((arOn?B.getCenter(new THREE.Vector3()).applyMatrix4(root.matrixWorld):box.getCenter(new THREE.Vector3())),new THREE.Vector3()),q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),plane.normal);
+ parts.forEach(p=>{p.cap.position.copy(pt);p.cap.quaternion.copy(q);p.cap.scale.setScalar(size*3*(arOn?root.scale.x:1));});
 }
 ['clipOn','clipAxis','clipFlip','clipPos'].forEach(i=>$(i).addEventListener('input',updateClip));
 $('wire').onchange=()=>parts.forEach(p=>p.mat.wireframe=$('wire').checked);
@@ -335,20 +341,20 @@ $('pjX').onclick=()=>$('pjBox').style.display='none';
 $('pjOk').onclick=()=>{try{loadSnap(JSON.parse($('pj').value));$('pjBox').style.display='none';}catch(e){alert('Proje metni okunamadı');}};
 
 /* AR: WebXR (Android) ve kamera modu (iPhone) */
-let camOn=false,placeNext=false,ori=null,hitSrc=null,reticle=null,arSess=null,arPos=null,ar0=null,arBg=null,arClip=false,arOn=false,vid=null;
+let arQ=null,camOn=false,placeNext=false,ori=null,hitSrc=null,reticle=null,arSess=null,arPos=null,ar0=null,arBg=null,arClip=false,arOn=false,vid=null;
 const eu=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(0.5),0,0,Math.sqrt(0.5)),zee=new THREE.Vector3(0,0,1);
 function arEnter(){
  ar0={c:new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()),s:size};arOn=true;
- arBg=scene.background;scene.background=null;orbit.enabled=false;arClip=$('clipOn').checked;$('clipOn').checked=false;updateClip();
+ arBg=scene.background;scene.background=null;orbit.enabled=false;ar0.lc=root.worldToLocal(ar0.c.clone());arQ=root.quaternion.clone();showWin(true);
  camera.near=0.01;camera.far=50;camera.updateProjectionMatrix();root.visible=false;arPos=null;
 }
 function arExit(){
  arOn=false;scene.background=arBg;orbit.enabled=true;root.visible=true;root.scale.set(1,1,1);root.position.set(0,0,0);
- $('clipOn').checked=arClip;refit(true);
+ root.quaternion.copy(arQ);showWin(false);refit(true);
 }
 function arPlace(p){
  arPos=p.clone();const s=$('arS').value/100/ar0.s;root.scale.setScalar(s);
- root.position.copy(p).addScaledVector(new THREE.Vector3(0,1,0),s*ar0.s/2).addScaledVector(ar0.c,-s);root.visible=true;
+ root.position.copy(p).addScaledVector(new THREE.Vector3(0,1,0),s*ar0.s/2).sub(ar0.lc.clone().applyQuaternion(root.quaternion).multiplyScalar(s));root.visible=true;
 }
 $('arS').oninput=()=>{if(arPos&&ar0)arPlace(arPos);};
 if(navigator.xr&&navigator.xr.isSessionSupported)navigator.xr.isSessionSupported('immersive-ar').then(ok=>{if(ok)$('ar').style.display='';}).catch(()=>{});
@@ -357,14 +363,14 @@ $('ar').onclick=async()=>{
  if(!parts.length){alert('Önce STL yükle');return;}
  try{
   if(camOn)stopCam();
-  const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test']});
-  arEnter();renderer.xr.enabled=true;await renderer.xr.setSession(s);arSess=s;
+  const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:view}});
+  arEnter();renderer.xr.enabled=true;await renderer.xr.setSession(s);arSess=s;renderer.domElement.style.visibility='hidden';
   hitSrc=await s.requestHitTestSource({space:await s.requestReferenceSpace('viewer')});
   reticle=new THREE.Mesh(new THREE.RingGeometry(0.07,0.09,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffffff}));
   reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
   s.addEventListener('select',()=>{if(reticle.visible)arPlace(new THREE.Vector3().setFromMatrixPosition(reticle.matrix));});
-  s.addEventListener('end',()=>{arSess=null;hitSrc=null;scene.remove(reticle);renderer.xr.enabled=false;arExit();});
- }catch(e){arSess=null;renderer.xr.enabled=false;if(arOn)arExit();alert('Bu tarayıcıda AR açılamadı. Kamera modunu dene.');}
+  s.addEventListener('end',()=>{arSess=null;hitSrc=null;scene.remove(reticle);renderer.xr.enabled=false;renderer.domElement.style.visibility='';arExit();});
+ }catch(e){arSess=null;renderer.xr.enabled=false;renderer.domElement.style.visibility='';if(arOn)arExit();alert('Bu tarayıcıda AR açılamadı. Kamera modunu dene.');}
 };
 function arTick(f){
  if(!hitSrc)return;const h=f.getHitTestResults(hitSrc);
@@ -395,6 +401,31 @@ function stopCam(){
  arExit();$('cam').textContent='📱 Kamera modu';
 }
 $('cam').onclick=()=>camOn?stopCam():startCam();
+
+/* Kesit penceresi, parmakla döndürme, yan çevirince tam ekran */
+function locBox(){const b=new THREE.Box3();parts.forEach(p=>{if(p.mesh.geometry.boundingBox)b.union(p.mesh.geometry.boundingBox.clone().translate(p.mesh.position));});root.updateMatrixWorld(true);return b;}
+let phs=[];
+function showWin(on){
+ const w=$('arWin'),b=$('arBd'),rows=[$('clipOn'),$('expl'),$('arS')].map(e=>e.closest('.row'));
+ if(on){if(phs.length)return;w.style.display='block';phs=rows.map(r=>{const c=document.createComment('');r.parentNode.insertBefore(c,r);b.appendChild(r);return c;});}
+ else{w.style.display='none';rows.forEach((r,i)=>{if(phs[i]&&phs[i].parentNode){phs[i].parentNode.insertBefore(r,phs[i]);phs[i].remove();}});phs=[];}
+}
+$('arHd').onclick=()=>$('arWin').classList.toggle('min');
+$('arWin').addEventListener('beforexrselect',e=>e.preventDefault());
+const ptrs=new Map();let pd=0;const gc=renderer.domElement;
+gc.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===2){const[a,b]=[...ptrs.values()];pd=Math.hypot(a.x-b.x,a.y-b.y);}});
+gc.addEventListener('pointermove',e=>{
+ const q=ptrs.get(e.pointerId);if(!q)return;const dx=e.clientX-q.x,dy=e.clientY-q.y;q.x=e.clientX;q.y=e.clientY;
+ if(!camOn||!arPos)return;
+ if(ptrs.size===1){root.rotateOnWorldAxis(new THREE.Vector3(0,1,0),dx*0.012);root.rotateOnWorldAxis(new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),dy*0.012);arPlace(arPos);}
+ else if(ptrs.size===2&&pd){const[a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);$('arS').value=Math.max(10,Math.min(60,$('arS').value*d/pd));pd=d;arPlace(arPos);}
+});
+const rel=e=>{ptrs.delete(e.pointerId);pd=0;};
+gc.addEventListener('pointerup',rel);gc.addEventListener('pointercancel',rel);
+const mqL=matchMedia('(orientation:landscape) and (max-height:520px)');
+function onL(){if(mqL.matches!==app.classList.contains('full'))setFull(mqL.matches);}
+if(mqL.addEventListener)mqL.addEventListener('change',onL);else mqL.addListener(onL);
+onL();
 
 /* Mod: yörünge / içeride gez */
 let yaw=0,pitch=0;const keys={};
@@ -434,7 +465,7 @@ function pick(e,focus){
 
 const clock=new THREE.Clock(),fw=new THREE.Vector3(),rt=new THREE.Vector3();
 function loop(t,frame){
- const dt=Math.min(clock.getDelta(),0.1);if(frame)arTick(frame);if(camOn)camTick();
+ const dt=Math.min(clock.getDelta(),0.1);if(frame)arTick(frame);if(camOn)camTick();if(arOn&&$('clipOn').checked)updateClip();
  const capOn=$('clipOn').checked&&$('capOn').checked;parts.forEach(p=>{p.cap.visible=capOn&&p.mesh.visible;p.sm.forEach(m=>m.visible=capOn);});
  if(fly){
   const sp=size*0.15*speedMul*(keys.ShiftLeft||keys.ShiftRight?3:1)*dt;
